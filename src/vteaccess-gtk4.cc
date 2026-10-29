@@ -450,14 +450,11 @@ vte_accessible_text_get_contents_at (GtkAccessibleText            *accessible,
 
         contents = &state->contents[state->contents_flip];
 
-        if (contents->string == nullptr) {
+        if (contents->string == nullptr ||
+            offset >= contents->n_chars) {
                 *start = 0;
                 *end = 0;
                 return nullptr;
-        }
-
-        if (offset > contents->n_chars) {
-                offset = contents->n_chars;
         }
 
         switch (granularity) {
@@ -468,7 +465,6 @@ vte_accessible_text_get_contents_at (GtkAccessibleText            *accessible,
         }
 
         case GTK_ACCESSIBLE_TEXT_GRANULARITY_LINE: {
-                guint char_offset = *char_positions_index (&contents->characters, offset);
                 guint line;
 
                 for (line = 0;
