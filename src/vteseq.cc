@@ -102,9 +102,9 @@ Terminal::emit_resize_window(guint columns,
         // Ignore resizes with excessive number of rows or columns,
         // see https://gitlab.gnome.org/GNOME/vte/-/issues/2786
         if (columns < VTE_MIN_GRID_WIDTH ||
-            columns > 511 ||
+            columns > VTE_MAX_GRID_WIDTH ||
             rows < VTE_MIN_GRID_HEIGHT ||
-            rows > 511)
+            rows > VTE_MAX_GRID_HEIGHT)
                 return;
 
         _vte_debug_print(vte::debug::category::SIGNALS,

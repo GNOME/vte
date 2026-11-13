@@ -145,6 +145,9 @@
 #define VTE_MIN_GRID_WIDTH (8) /* space for usual TAB character width */
 #define VTE_MIN_GRID_HEIGHT (1)
 
+#define VTE_MAX_GRID_WIDTH (511)
+#define VTE_MAX_GRID_HEIGHT (511)
+
 #define VTE_FONT_WEIGHT_BOLDENING (PANGO_WEIGHT_BOLD - PANGO_WEIGHT_NORMAL)
 
 #define VTE_MAX_TERMPROP_NUM (256)

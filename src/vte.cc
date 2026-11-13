@@ -8334,6 +8334,9 @@ Terminal::set_size(long columns,
                    long rows,
                    bool allocating)
 {
+        column = std::clamp(column, VTE_MIN_WIDTH_WIDTH, VTE_MAX_GRID_WIDTH);
+        rows = std::clamp(rows, VTE_MIN_WIDTH_HEIGHT, VTE_MAX_GRID_HEIGHT);
+
 	glong old_columns, old_rows;
 
         update_insert_delta();  /* addresses https://gitlab.gnome.org/GNOME/vte/-/issues/2258 */
