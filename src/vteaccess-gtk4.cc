@@ -77,6 +77,7 @@ typedef struct _VteAccessibleTextContents
          * of the match regexes are resolved lazily.
          */
         GPtrArray *links;
+        guint links_resolved : 1;
 #endif
 } VteAccessibleTextContents;
 
@@ -156,6 +157,7 @@ vte_accessible_text_contents_init (VteAccessibleTextContents *contents)
         contents->cached_caret_column = 0;
 #if GTK_CHECK_VERSION(4, 22, 0)
         contents->links = g_ptr_array_new_with_free_func ((GDestroyNotify)vte_accessible_link_free);
+        contents->links_resolved = FALSE;
 #endif
 }
 
@@ -191,6 +193,7 @@ vte_accessible_text_contents_reset (VteAccessibleTextContents *contents)
 #if GTK_CHECK_VERSION(4, 22, 0)
         while (contents->links->len > 0)
                 g_ptr_array_remove_index (contents->links, contents->links->len - 1);
+        contents->links_resolved = FALSE;
 #endif
 }
 
@@ -969,6 +972,115 @@ _vte_accessible_text_iface_init (GtkAccessibleTextInterface *iface)
 
 #if GTK_CHECK_VERSION(4, 22, 0)
 
+/*
+ * vte_accessible_text_contents_char_from_offset:
+ * @contents: the contents
+ * @byte_offset: a byte offset into @string
+ *
+ * Returns the number of characters starting before @byte_offset.
+ */
+static gsize
+vte_accessible_text_contents_char_from_offset (VteAccessibleTextContents *contents,
+                                               gsize                      byte_offset)
+{
+        gsize lo = 0;
+        gsize hi = char_positions_get_size (&contents->characters);
+
+        while (lo < hi) {
+                gsize mid = lo + (hi - lo) / 2;
+                if (gsize(*char_positions_index (&contents->characters, mid)) < byte_offset)
+                        lo = mid + 1;
+                else
+                        hi = mid;
+        }
+
+        return lo;
+}
+
+/*
+ * vte_accessible_text_contents_ensure_links:
+ * @contents: the contents
+ * @terminal: the terminal
+ *
+ * Resolves the matches of the terminal's match regexes into links,
+ * in addition to the hyperlinks (OSC 8) collected when snapshotting.
+ *
+ * This is done lazily, at most once per snapshot, since enumerating
+ * the matches is more expensive than collecting the hyperlinks.
+ *
+ * Matches overlapping a hyperlink are skipped; explicit hyperlinks
+ * take precedence over matches.
+ */
+static void
+vte_accessible_text_contents_ensure_links (VteAccessibleTextContents *contents,
+                                           VteTerminal               *terminal)
+{
+        auto impl = _vte_terminal_get_impl (terminal);
+        std::vector<vte::terminal::Terminal::RegexMatch> matches;
+        char const *str;
+        gsize len;
+
+        if (contents->links_resolved)
+                return;
+
+        contents->links_resolved = TRUE;
+
+        if (impl->m_match_regexes.empty())
+                return;
+
+        str = vte_accessible_text_contents_get_string (contents, &len);
+
+        try {
+                impl->regex_match_enumerate (str, len, matches);
+        } catch (...) {
+                return;
+        }
+
+        for (auto const& m : matches) {
+                gsize start = vte_accessible_text_contents_char_from_offset (contents, m.start);
+                gsize end = vte_accessible_text_contents_char_from_offset (contents, m.end);
+
+                if (end <= start)
+                        continue;
+
+                /* Skip matches overlapping a link; the hyperlinks collected
+                 * when snapshotting take precedence, and the enumerator
+                 * already skipped overlapping matches.
+                 */
+                bool overlaps = false;
+                for (guint i = 0; i < contents->links->len; i++) {
+                        auto link = (VteAccessibleLink *)g_ptr_array_index (contents->links, i);
+                        if (start < link->start + link->n_chars && link->start < end) {
+                                overlaps = true;
+                                break;
+                        }
+                }
+
+                if (!overlaps)
+                        vte_accessible_text_contents_add_link (contents,
+                                                               start,
+                                                               end - start,
+                                                               g_strndup (str + m.start, m.end - m.start));
+        }
+
+        /* Keep the links sorted by their start offset. Note that
+         * g_ptr_array_sort() passes pointers to the elements.
+         */
+        g_ptr_array_sort (contents->links, [](gconstpointer a, gconstpointer b) {
+                auto const* link_a = *(VteAccessibleLink const **)a;
+                auto const* link_b = *(VteAccessibleLink const **)b;
+                if (link_a->start < link_b->start)
+                        return -1;
+                if (link_a->start > link_b->start)
+                        return 1;
+                return 0;
+        });
+
+        _vte_debug_print (vte::debug::category::ALLY,
+                          "Resolved {} links",
+                          contents->links->len);
+}
+
 static VteAccessibleTextContents *
 vte_accessible_hypertext_get_contents (GtkAccessibleHypertext *hypertext)
 {
@@ -985,7 +1097,11 @@ vte_accessible_hypertext_get_contents (GtkAccessibleHypertext *hypertext)
 static guint
 vte_accessible_hypertext_get_n_links (GtkAccessibleHypertext *hypertext)
 {
-        return vte_accessible_hypertext_get_contents (hypertext)->links->len;
+        auto contents = vte_accessible_hypertext_get_contents (hypertext);
+
+        vte_accessible_text_contents_ensure_links (contents, VTE_TERMINAL (hypertext));
+
+        return contents->links->len;
 }
 
 static GtkAccessibleHyperlink *
@@ -993,6 +1109,8 @@ vte_accessible_hypertext_get_link (GtkAccessibleHypertext *hypertext,
                                    guint                   index)
 {
         auto contents = vte_accessible_hypertext_get_contents (hypertext);
+
+        vte_accessible_text_contents_ensure_links (contents, VTE_TERMINAL (hypertext));
 
         if (index >= contents->links->len)
                 return nullptr;
@@ -1020,6 +1138,8 @@ vte_accessible_hypertext_get_link_at (GtkAccessibleHypertext *hypertext,
                                       guint                   offset)
 {
         auto contents = vte_accessible_hypertext_get_contents (hypertext);
+
+        vte_accessible_text_contents_ensure_links (contents, VTE_TERMINAL (hypertext));
 
         /* The links are sorted by start offset and non-overlapping. */
         for (guint i = 0; i < contents->links->len; i++) {
