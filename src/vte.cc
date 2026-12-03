@@ -1353,6 +1353,128 @@ Terminal::match_check_internal_pcre(vte::grid::column_t column,
 }
 
 /*
+ * Terminal::regex_match_enumerate:
+ * @string: the text to match against
+ * @length: the length of @string in bytes
+ * @matches: (transfer none) (out): vector to append the matches to
+ *
+ * Enumerates all matches of the match regexes in @string.
+ *
+ * The string is matched line by line, just like match_check_internal()
+ * does for the hovered cell, so that matches never span multiple lines.
+ *
+ * Matches of a later-registered regex that overlap a match of an
+ * earlier-registered one are skipped, so that the result contains
+ * non-overlapping ranges, sorted by their start offset.
+ */
+void
+Terminal::regex_match_enumerate(char const* string,
+                                gsize length,
+                                std::vector<RegexMatch>& matches)
+{
+        if (m_match_regexes.empty())
+                return;
+
+        if (length == 0)
+                return;
+
+        auto match_context = create_match_context();
+        auto match_data = vte::take_freeable(pcre2_match_data_create_8(256 /* should be plenty */,
+                                                                       nullptr /* general context */));
+
+        int (* match_fn) (const pcre2_code_8 *,
+                          PCRE2_SPTR8, PCRE2_SIZE, PCRE2_SIZE, uint32_t,
+                          pcre2_match_data_8 *, pcre2_match_context_8 *);
+
+        /* Iterate the lines of the string, and find all matches of all
+         * regexes within each line.
+         */
+        for (gsize line_start = 0; line_start < length; ) {
+                /* Skip the line separators. */
+                while (line_start < length &&
+                       (string[line_start] == '\n' || string[line_start] == '\0'))
+                        line_start++;
+
+                /* Find the end of the line. */
+                gsize line_end = line_start;
+                while (line_end < length &&
+                       string[line_end] != '\n' && string[line_end] != '\0')
+                        line_end++;
+
+                /* Limit the matches to this line, like match_check_pcre() does. */
+                pcre2_set_offset_limit_8(match_context.get(), line_end);
+
+                for (auto const& rem : m_match_regexes) {
+                        if (rem.regex()->jited())
+                                match_fn = pcre2_jit_match_8;
+                        else
+                                match_fn = pcre2_match_8;
+
+                        gsize position = line_start;
+                        while (position < line_end) {
+                                int r = match_fn(rem.regex()->code(),
+                                                 (PCRE2_SPTR8)string, line_end, /* subject, length */
+                                                 position, /* start offset */
+                                                 rem.match_flags() |
+                                                 PCRE2_NO_UTF_CHECK | PCRE2_NOTEMPTY | PCRE2_PARTIAL_SOFT,
+                                                 match_data.get(),
+                                                 match_context.get());
+                                if (r < 0 && r != PCRE2_ERROR_PARTIAL)
+                                        break;
+
+                                gsize *ovector = pcre2_get_ovector_pointer_8(match_data.get());
+                                gsize rm_so = ovector[0];
+                                gsize rm_eo = ovector[1];
+                                if (G_UNLIKELY(rm_so == PCRE2_UNSET || rm_eo == PCRE2_UNSET))
+                                        break;
+
+                                /* The offsets should be "sane". We set NOTEMPTY, but check anyway */
+                                if (G_UNLIKELY(position == rm_eo)) {
+                                        /* rm_eo is before the end of subject string's length, so this is safe */
+                                        position = g_utf8_next_char(string + rm_eo) - string;
+                                        continue;
+                                }
+
+                                /* advance position */
+                                position = rm_eo;
+
+                                if (r == PCRE2_ERROR_PARTIAL)
+                                        continue;
+
+                                /* A match using \K could start before the
+                                 * line start; skip those.
+                                 */
+                                if (G_UNLIKELY(rm_so < line_start))
+                                        continue;
+
+                                /* Skip matches that overlap an already found match. */
+                                bool overlaps = false;
+                                for (auto const& m : matches) {
+                                        if (rm_so < m.end && m.start < rm_eo) {
+                                                overlaps = true;
+                                                break;
+                                        }
+                                }
+
+                                if (!overlaps) {
+                                        _vte_debug_print(vte::debug::category::REGEX,
+                                                         "Enumerated match `{}' from {} to {}",
+                                                         std::string_view{string + rm_so, rm_eo - rm_so},
+                                                         rm_so, rm_eo);
+                                        matches.push_back(RegexMatch{rm_so, rm_eo, rem.tag()});
+                                }
+                        }
+                }
+
+                line_start = line_end;
+        }
+
+        /* Sort the matches by their start offset. */
+        std::sort(matches.begin(), matches.end(),
+                  [](RegexMatch const& a, RegexMatch const& b) { return a.start < b.start; });
+}
+
+/*
  * vte_terminal_match_check_internal:
  * @terminal:
  * @column:

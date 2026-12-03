@@ -677,6 +677,24 @@ public:
                 return match_regexes_writable().emplace_back(std::forward<Args>(args)...);
         }
 
+        /* A match of one of the match regexes in a text range. */
+        struct RegexMatch {
+                gsize start; /* byte offset of the match start */
+                gsize end;   /* byte offset of the match end, exclusive */
+                int tag;     /* tag of the regex that matched */
+        };
+
+        /* Enumerates all matches of the match regexes in the first @length
+         * bytes of @string (UTF-8, as produced by the get_text* methods).
+         *
+         * Matches never span lines. Matches of a later-registered regex
+         * that overlap a match of an earlier-registered one are skipped.
+         * The matches are appended to @matches, sorted by start offset.
+         */
+        void regex_match_enumerate(char const* string,
+                                   gsize length,
+                                   std::vector<RegexMatch>& matches);
+
         GString* m_match_contents;
         VteCharAttrList m_match_attributes;
         char* m_match;
