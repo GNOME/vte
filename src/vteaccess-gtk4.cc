@@ -68,7 +68,62 @@ typedef struct _VteAccessibleTextContents
          */
         long cached_caret_column;
         long cached_caret_row;
+
+#if GTK_CHECK_VERSION(4, 22, 0)
+        /* The links in the text, sorted by their start character offset,
+         * and non-overlapping.
+         *
+         * The hyperlinks (OSC 8) are collected when snapshotting; matches
+         * of the match regexes are resolved lazily.
+         */
+        GPtrArray *links;
+#endif
 } VteAccessibleTextContents;
+
+#if GTK_CHECK_VERSION(4, 22, 0)
+
+/* A link in the accessible text contents: either a hyperlink (OSC 8), or
+ * a match of one of the match regexes.
+ */
+typedef struct _VteAccessibleLink
+{
+        /* The character position (not bytes) of the link start in @string */
+        gsize start;
+
+        /* The number of characters of the link */
+        gsize n_chars;
+
+        /* The link's target URI */
+        char *uri;
+
+        /* The accessible object for this link, created lazily */
+        GtkAccessibleHyperlink *hyperlink;
+} VteAccessibleLink;
+
+static void
+vte_accessible_link_free (VteAccessibleLink *link)
+{
+        g_clear_object (&link->hyperlink);
+        g_free (link->uri);
+        g_free (link);
+}
+
+static void
+vte_accessible_text_contents_add_link (VteAccessibleTextContents *contents,
+                                       gsize                      start,
+                                       gsize                      n_chars,
+                                       char                      *uri) /* takes ownership */
+{
+        auto link = g_new (VteAccessibleLink, 1);
+        link->start = start;
+        link->n_chars = n_chars;
+        link->uri = uri;
+        link->hyperlink = nullptr;
+
+        g_ptr_array_add (contents->links, link);
+}
+
+#endif // gtk 4.22
 
 typedef struct _VteAccessibleText
 {
@@ -99,6 +154,9 @@ vte_accessible_text_contents_init (VteAccessibleTextContents *contents)
         contents->caret = 0;
         contents->cached_caret_row = 0;
         contents->cached_caret_column = 0;
+#if GTK_CHECK_VERSION(4, 22, 0)
+        contents->links = g_ptr_array_new_with_free_func ((GDestroyNotify)vte_accessible_link_free);
+#endif
 }
 
 static void
@@ -113,6 +171,9 @@ vte_accessible_text_contents_clear (VteAccessibleTextContents *contents)
         contents->caret = 0;
         contents->cached_caret_row = 0;
         contents->cached_caret_column = 0;
+#if GTK_CHECK_VERSION(4, 22, 0)
+        g_clear_pointer (&contents->links, g_ptr_array_unref);
+#endif
 }
 
 static void
@@ -127,6 +188,10 @@ vte_accessible_text_contents_reset (VteAccessibleTextContents *contents)
         contents->caret = 0;
         contents->cached_caret_row = 0;
         contents->cached_caret_column = 0;
+#if GTK_CHECK_VERSION(4, 22, 0)
+        while (contents->links->len > 0)
+                g_ptr_array_remove_index (contents->links, contents->links->len - 1);
+#endif
 }
 
 static const char *
@@ -274,6 +339,91 @@ vte_accessible_text_contents_find_caret (VteAccessibleTextContents *contents,
         return caret;
 }
 
+#if GTK_CHECK_VERSION(4, 22, 0)
+
+/*
+ * vte_accessible_text_contents_collect_hyperlinks:
+ * @contents: the contents, freshly snapshot
+ * @terminal: the terminal
+ *
+ * Collects the hyperlinks (OSC 8) of @contents into @contents->links.
+ *
+ * The visible rows have been thawed into the ring's writable region by
+ * taking the text snapshot (get_text_displayed_a11y()), so that the
+ * cells' hyperlink indices are real indices into the ring's hyperlink
+ * pool here.
+ *
+ * Runs of characters sharing the same hyperlink index become one link.
+ * Since the ring's pool shares an index among identical "id;uri" pairs,
+ * index equality is the right run criterion. Runs may span soft-wrapped
+ * rows; the newline characters inserted between rows end runs.
+ */
+static void
+vte_accessible_text_contents_collect_hyperlinks (VteAccessibleTextContents *contents,
+                                                 VteTerminal               *terminal)
+{
+        auto impl = _vte_terminal_get_impl (terminal);
+        auto const bytes = (char const *)g_bytes_get_data (contents->string, nullptr);
+        gsize n_chars = char_positions_get_size (&contents->characters);
+        vte::base::Ring::hyperlink_idx_t cur_idx = 0;
+        char *cur_uri = nullptr;
+        gsize run_start = 0;
+
+        g_assert (contents->links->len == 0);
+
+        /* Without hyperlinks enabled there is nothing to collect. */
+        if (!vte_terminal_get_allow_hyperlink (terminal))
+                return;
+
+        for (gsize i = 0; i < n_chars; i++) {
+                int byte_offset = *char_positions_index (&contents->characters, i);
+                const struct _VteCharAttributes *attr = vte_char_attr_list_get (&contents->attrs, byte_offset);
+                char const *hyperlink = nullptr;
+                vte::base::Ring::hyperlink_idx_t idx;
+
+                /* The newlines inserted between rows are never part of a link. */
+                if (bytes[byte_offset] == '\n') {
+                        idx = 0;
+                } else {
+                        idx = impl->m_screen->row_data->get_hyperlink_at_position (attr->row, attr->column,
+                                                                                   false, &hyperlink);
+                        if (idx != 0) {
+                                /* The URI is after the first ';' of the "id;uri" pair. */
+                                auto separator = strchr (hyperlink != nullptr ? hyperlink : "", ';');
+                                if (separator != nullptr)
+                                        hyperlink = separator + 1;
+                                else
+                                        idx = 0; /* invalid; shouldn't happen */
+                        } else {
+                                hyperlink = nullptr;
+                        }
+                }
+
+                if (idx != cur_idx) {
+                        if (cur_idx != 0)
+                                vte_accessible_text_contents_add_link (contents,
+                                                                       run_start,
+                                                                       i - run_start,
+                                                                       cur_uri);
+                        run_start = i;
+                        cur_idx = idx;
+                        cur_uri = g_strdup (hyperlink);
+                }
+        }
+
+        if (cur_idx != 0)
+                vte_accessible_text_contents_add_link (contents,
+                                                       run_start,
+                                                       n_chars - run_start,
+                                                       cur_uri);
+
+        _vte_debug_print (vte::debug::category::ALLY,
+                          "Collected {} hyperlinks",
+                          contents->links->len);
+}
+
+#endif // gtk 4.22
+
 static void
 vte_accessible_text_contents_snapshot (VteAccessibleTextContents *contents,
                                        VteTerminal               *terminal)
@@ -346,6 +496,10 @@ vte_accessible_text_contents_snapshot (VteAccessibleTextContents *contents,
         contents->caret = caret;
         contents->cached_caret_column = ccol;
         contents->cached_caret_row = crow;
+
+#if GTK_CHECK_VERSION(4, 22, 0)
+        vte_accessible_text_contents_collect_hyperlinks (contents, terminal);
+#endif
 
         _vte_debug_print (vte::debug::category::ALLY,
                           "Refreshed accessibility snapshot, "
@@ -812,6 +966,83 @@ _vte_accessible_text_iface_init (GtkAccessibleTextInterface *iface)
         iface->get_extents = vte_accessible_text_get_extents;
 #endif
 }
+
+#if GTK_CHECK_VERSION(4, 22, 0)
+
+static VteAccessibleTextContents *
+vte_accessible_hypertext_get_contents (GtkAccessibleHypertext *hypertext)
+{
+        VteTerminal *terminal = VTE_TERMINAL (hypertext);
+        VteAccessibleText *state = vte_accessible_text_get (terminal);
+
+        g_assert (VTE_IS_TERMINAL (terminal));
+        g_assert (state != nullptr);
+        g_assert (state->terminal == terminal);
+
+        return &state->contents[state->contents_flip];
+}
+
+static guint
+vte_accessible_hypertext_get_n_links (GtkAccessibleHypertext *hypertext)
+{
+        return vte_accessible_hypertext_get_contents (hypertext)->links->len;
+}
+
+static GtkAccessibleHyperlink *
+vte_accessible_hypertext_get_link (GtkAccessibleHypertext *hypertext,
+                                   guint                   index)
+{
+        auto contents = vte_accessible_hypertext_get_contents (hypertext);
+
+        if (index >= contents->links->len)
+                return nullptr;
+
+        auto link = (VteAccessibleLink *)g_ptr_array_index (contents->links, index);
+
+        if (link->hyperlink == nullptr) {
+                GtkAccessibleTextRange bounds;
+                bounds.start = link->start;
+                bounds.length = link->n_chars;
+
+                link->hyperlink = gtk_accessible_hyperlink_new (hypertext, index, link->uri, &bounds);
+
+                /* Links in the terminal are not focusable. */
+                gtk_accessible_hyperlink_set_platform_state (link->hyperlink,
+                                                             GTK_ACCESSIBLE_PLATFORM_STATE_FOCUSABLE,
+                                                             FALSE);
+        }
+
+        return link->hyperlink;
+}
+
+static guint
+vte_accessible_hypertext_get_link_at (GtkAccessibleHypertext *hypertext,
+                                      guint                   offset)
+{
+        auto contents = vte_accessible_hypertext_get_contents (hypertext);
+
+        /* The links are sorted by start offset and non-overlapping. */
+        for (guint i = 0; i < contents->links->len; i++) {
+                auto link = (VteAccessibleLink *)g_ptr_array_index (contents->links, i);
+
+                if (offset < link->start)
+                        break;
+                if (offset < link->start + link->n_chars)
+                        return i;
+        }
+
+        return G_MAXUINT;
+}
+
+void
+_vte_accessible_hypertext_iface_init (GtkAccessibleHypertextInterface *iface)
+{
+        iface->get_n_links = vte_accessible_hypertext_get_n_links;
+        iface->get_link = vte_accessible_hypertext_get_link;
+        iface->get_link_at = vte_accessible_hypertext_get_link_at;
+}
+
+#endif // gtk 4.22
 
 static void
 vte_accessible_text_contents_changed (VteTerminal       *terminal,

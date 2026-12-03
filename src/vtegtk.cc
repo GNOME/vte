@@ -181,9 +181,18 @@ private:
 # define VTE_IMPLEMENT_ACCESSIBLE_TEXT
 #endif
 
+#if WITH_A11Y && VTE_GTK == 4 && GTK_CHECK_VERSION(4, 22, 0)
+# define VTE_IMPLEMENT_ACCESSIBLE_HYPERTEXT \
+  G_IMPLEMENT_INTERFACE(GTK_TYPE_ACCESSIBLE_HYPERTEXT, \
+                        _vte_accessible_hypertext_iface_init)
+#else
+# define VTE_IMPLEMENT_ACCESSIBLE_HYPERTEXT
+#endif
+
 _VTE_DEFINE_TYPE_WITH_CODE(VteTerminal, vte_terminal, GTK_TYPE_WIDGET, VteTerminalPrivate,
                            G_IMPLEMENT_INTERFACE(GTK_TYPE_SCROLLABLE, nullptr)
-                           VTE_IMPLEMENT_ACCESSIBLE_TEXT)
+                           VTE_IMPLEMENT_ACCESSIBLE_TEXT
+                           VTE_IMPLEMENT_ACCESSIBLE_HYPERTEXT)
 
 #define PRIVATE(terminal) (vte_terminal_get_impl(terminal))
 
