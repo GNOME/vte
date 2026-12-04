@@ -8334,8 +8334,8 @@ Terminal::set_size(long columns,
                    long rows,
                    bool allocating)
 {
-        columns = std::clamp(columns, long(VTE_MIN_GRID_WIDTH), long(VTE_MAX_GRID_WIDTH));
-        rows = std::clamp(rows, long(VTE_MIN_GRID_HEIGHT), long(VTE_MAX_GRID_HEIGHT));
+        column = std::clamp(column, VTE_MIN_WIDTH_WIDTH, VTE_MAX_GRID_WIDTH);
+        rows = std::clamp(rows, VTE_MIN_WIDTH_HEIGHT, VTE_MAX_GRID_HEIGHT);
 
 	glong old_columns, old_rows;
 

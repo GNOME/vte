@@ -95,15 +95,10 @@ Terminal::emit_bell()
 }
 
 /* Emit a "resize-window" signal.  (Grid size.) */
-#if VTE_DEBUG
 void
 Terminal::emit_resize_window(guint columns,
                              guint rows)
 {
-        // Only supported in test mode
-        if ((g_test_flags & VTE_TEST_FLAG_RESIZE) == 0)
-                return;
-
         // Ignore resizes with excessive number of rows or columns,
         // see https://gitlab.gnome.org/GNOME/vte/-/issues/2786
         if (columns < VTE_MIN_GRID_WIDTH ||
@@ -117,7 +112,6 @@ Terminal::emit_resize_window(guint columns,
                          columns, rows);
         g_signal_emit(m_terminal, signals[SIGNAL_RESIZE_WINDOW], 0, columns, rows);
 }
-#endif // VTE_DEBUG
 
 /* Some common functions */
 
@@ -360,11 +354,6 @@ Terminal::set_mode_private(int mode,
         /* Post actions */
         switch (mode) {
         case vte::terminal::modes::Private::eDEC_132_COLUMN:
-#if VTE_DEBUG
-                // Only supported in test mode
-                if ((g_test_flags & VTE_TEST_FLAG_RESIZE) == 0)
-                        break;
-
                 /* DECCOLM: set/reset to 132/80 columns mode, clear screen and cursor home */
                 // FIXMEchpe don't do clear screen if DECNCSM is set
                 /* FIXMEchpe!!!
@@ -379,7 +368,6 @@ Terminal::set_mode_private(int mode,
                         home_cursor();
                 }
                 break;
-#endif // VTE_DEBUG
 
         case vte::terminal::modes::Private::eDEC_REVERSE_IMAGE:
                 invalidate_all();
@@ -5741,11 +5729,6 @@ Terminal::DECSLPP(vte::parser::Sequence const& seq)
          * References: VT525
          */
 
-#if VTE_DEBUG
-        // Only supported in test mode
-        if ((g_test_flags & VTE_TEST_FLAG_RESIZE) == 0)
-                return;
-
         auto param = seq.collect1(0);
         if (param == 0)
                 param = 24;
@@ -5753,7 +5736,6 @@ Terminal::DECSLPP(vte::parser::Sequence const& seq)
                 return;
 
         emit_resize_window(m_column_count, param);
-#endif // VTE_DEBUG
 }
 
 void
@@ -10515,11 +10497,6 @@ Terminal::XTERM_WM(vte::parser::Sequence const& seq)
                 break;
 
         case VTE_XTERM_WM_SET_WINDOW_SIZE_PIXELS: {
-#if VTE_DEBUG
-                // Only supported in test mode
-                if ((g_test_flags & VTE_TEST_FLAG_RESIZE) == 0)
-                        break;
-
                 int width, height;
                 seq.collect(1, {&height, &width});
 
@@ -10527,7 +10504,6 @@ Terminal::XTERM_WM(vte::parser::Sequence const& seq)
                         emit_resize_window(width / int(m_cell_height), height / int(m_cell_width));
                 }
                 break;
-#endif // VTE_DEBUG
         }
 
         case VTE_XTERM_WM_RAISE_WINDOW:
@@ -10540,11 +10516,6 @@ Terminal::XTERM_WM(vte::parser::Sequence const& seq)
                 break;
 
         case VTE_XTERM_WM_SET_WINDOW_SIZE_CELLS: {
-#if VTE_DEBUG
-                // Only supported in test mode
-                if ((g_test_flags & VTE_TEST_FLAG_RESIZE) == 0)
-                        break;
-
                 int width, height;
                 seq.collect(1, {&height, &width});
 
@@ -10552,7 +10523,6 @@ Terminal::XTERM_WM(vte::parser::Sequence const& seq)
                         emit_resize_window(width, height);
                 }
                 break;
-#endif // VTE_DEBUG
         }
 
         case VTE_XTERM_WM_MAXIMIZE_WINDOW:

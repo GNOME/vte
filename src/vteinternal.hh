@@ -1895,6 +1895,5 @@ _vte_double_equal(double a,
 
 #define VTE_TEST_FLAG_DECRQCRA (G_GUINT64_CONSTANT(1) << 0)
 #define VTE_TEST_FLAG_TERMPROP (G_GUINT64_CONSTANT(1) << 1)
-#define VTE_TEST_FLAG_RESIZE   (G_GUINT64_CONSTANT(1) << 2)
 
 extern uint64_t g_test_flags;
