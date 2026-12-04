@@ -15,7 +15,7 @@
 
 include:
   - project: 'chpe/versuch-ci'
-    ref: 5d4fb973fa5e9aba49da0c590b92b2a3abb931ce
+    ref: 61cc80146e45e3a3411f81234296eed938c762fc
     file: '/versuch.yml'
     inputs:
       release-service: real
