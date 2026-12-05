@@ -1326,6 +1326,12 @@ Widget::event_scroll(GtkEventControllerScroll* controller,
         if (!event)
                 return false;
 
+        // See https://gitlab.gnome.org/GNOME/vte/-/work_items/2720
+        if (gtk_event_controller_scroll_get_unit(controller) == GDK_SCROLL_UNIT_SURFACE) {
+                dx /= terminal()->get_cell_width();
+                dy /= terminal()->get_cell_height();
+        }
+
         return terminal()->widget_mouse_scroll({gdk_event_get_modifier_state(event),
                                                 dx, dy});
 }
