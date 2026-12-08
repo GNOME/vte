@@ -19,6 +19,9 @@
 # Not an interactive shell?
 [[ $- == *i* ]] || return 0
 
+# Restricted shell?
+[[ $- == *r* ]] && return 0
+
 # Not running under vte?
 [ "${VTE_VERSION:-0}" -ge 3405 ] || return 0
 
