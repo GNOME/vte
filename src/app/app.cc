@@ -1946,11 +1946,23 @@ vteapp_search_popover_set_property(GObject* object,
 }
 
 static void
+vteapp_search_popover_constructed(GObject* object)
+{
+        VteappSearchPopover* popover = VTEAPP_SEARCH_POPOVER(object);
+
+        G_OBJECT_CLASS(vteapp_search_popover_parent_class)->constructed(object);
+
+        // This is checked by default, so apply it directly
+        vteapp_search_popover_wrap_around_toggled(popover->wrap_around_checkbutton, popover);
+}
+
+static void
 vteapp_search_popover_class_init(VteappSearchPopoverClass* klass)
 {
         GObjectClass* gobject_class = G_OBJECT_CLASS(klass);
         gobject_class->finalize = vteapp_search_popover_finalize;
         gobject_class->set_property = vteapp_search_popover_set_property;
+        gobject_class->constructed = vteapp_search_popover_constructed;
 
         search_popover_pspecs[SEARCH_POPOVER_PROP_TERMINAL] =
                 g_param_spec_object("terminal", nullptr, nullptr,
