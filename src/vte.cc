@@ -1069,6 +1069,7 @@ Terminal::match_rowcol_to_offset(vte::grid::column_t column,
 		}
 	}
 
+#if VTE_DEBUG
 	_VTE_DEBUG_IF(vte::debug::category::REGEX) {
 		if (offset < 0)
                         _vte_debug_print(vte::debug::category::REGEX,
@@ -1080,6 +1081,7 @@ Terminal::match_rowcol_to_offset(vte::grid::column_t column,
                                          c, offset);
                 }
 	}
+#endif // VTE_DEBUG
 
 	/* If the pointer isn't on a matchable character, bug out. */
 	if (offset < 0) {
@@ -1138,6 +1140,7 @@ Terminal::match_rowcol_to_offset(vte::grid::column_t column,
         *sattr_ptr = sattr;
         *eattr_ptr = eattr;
 
+#if VTE_DEBUG
         _VTE_DEBUG_IF(vte::debug::category::REGEX) {
                 struct _VteCharAttributes *_sattr, *_eattr;
                 _sattr = vte_char_attr_list_get(&m_match_attributes, sattr);
@@ -1147,6 +1150,7 @@ Terminal::match_rowcol_to_offset(vte::grid::column_t column,
                                  sattr, _sattr->column, _sattr->row,
                                  eattr - 1, _eattr->column, _eattr->row);
         }
+#endif // VTE_DEBUG
 
         return true;
 }
@@ -1226,6 +1230,7 @@ Terminal::match_check_pcre(pcre2_match_data_8 *match_data,
                         continue;
                 }
 
+#if VTE_DEBUG
                 _VTE_DEBUG_IF(vte::debug::category::REGEX) {
                         gchar *result;
                         struct _VteCharAttributes *_sattr, *_eattr;
@@ -1245,6 +1250,7 @@ Terminal::match_check_pcre(pcre2_match_data_8 *match_data,
                                          offset);
                         g_free(result);
                 }
+#endif // VTE_DEBUG
 
                 /* advance position */
                 position = rm_eo;
@@ -1338,6 +1344,7 @@ Terminal::match_check_internal_pcre(vte::grid::column_t column,
                 *end = end_blank - 1;
                 *match = nullptr;
 
+#if VTE_DEBUG
                 _VTE_DEBUG_IF(vte::debug::category::REGEX) {
                         struct _VteCharAttributes *_sattr, *_eattr;
                         _sattr = vte_char_attr_list_get(&m_match_attributes, start_blank);
@@ -1347,6 +1354,7 @@ Terminal::match_check_internal_pcre(vte::grid::column_t column,
                                          start_blank, _sattr->column, _sattr->row,
                                          end_blank - 1, _eattr->column, _eattr->row);
                 }
+#endif // VTE_DEBUG
         }
 
 	return dingu_match;
