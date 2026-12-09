@@ -94,7 +94,7 @@
 
 G_BEGIN_DECLS
 
-#if WITH_GNUTLS
+#ifdef WITH_GNUTLS
 /* Currently the code requires that a stream cipher (e.g. GCM) is used
  * which can encrypt any amount of data without need for padding. */
 # define VTE_CIPHER_ALGORITHM    GNUTLS_CIPHER_AES_256_GCM
