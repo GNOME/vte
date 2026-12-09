@@ -1752,6 +1752,16 @@ compile_regex_for_match(char const* pattern,
         return vte::take_freeable(regex);
 }
 
+static bool
+check_button_get_active(void* button)
+{
+#if VTE_GTK == 3
+        return gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(button));
+#elif VTE_GTK == 4
+        return gtk_check_button_get_active(GTK_CHECK_BUTTON(button));
+#endif /* VTE_GTK */
+}
+
 /* search popover */
 
 #define VTEAPP_TYPE_SEARCH_POPOVER         (vteapp_search_popover_get_type())
@@ -1772,10 +1782,17 @@ struct _VteappSearchPopover {
         GtkWidget* search_prev_button;
         GtkWidget* search_next_button;
         GtkWidget* close_button;
+#if VTE_GTK == 3
         GtkToggleButton* match_case_checkbutton;
         GtkToggleButton* entire_word_checkbutton;
         GtkToggleButton* regex_checkbutton;
         GtkToggleButton* wrap_around_checkbutton;
+#elif VTE_GTK == 4
+        GtkCheckButton* match_case_checkbutton;
+        GtkCheckButton* entire_word_checkbutton;
+        GtkCheckButton* regex_checkbutton;
+        GtkCheckButton* wrap_around_checkbutton;
+#endif /* VTE_GTK */
         GtkWidget* reveal_button;
         GtkWidget* revealer;
         /* end */
@@ -1817,15 +1834,15 @@ vteapp_search_popover_update_regex(VteappSearchPopover* popover)
 #elif VTE_GTK == 4
         auto search_text = gtk_editable_get_text(GTK_EDITABLE(popover->search_entry));
 #endif /* VTE_GTK */
-        bool caseless = gtk_toggle_button_get_active(popover->match_case_checkbutton) == FALSE;
+        auto caseless = !check_button_get_active(popover->match_case_checkbutton);
 
         char* pattern;
-        if (gtk_toggle_button_get_active(popover->regex_checkbutton))
+        if (check_button_get_active(popover->regex_checkbutton))
                 pattern = g_strdup(search_text);
         else
                 pattern = g_regex_escape_string(search_text, -1);
 
-        if (gtk_toggle_button_get_active(popover->regex_checkbutton)) {
+        if (check_button_get_active(popover->regex_checkbutton)) {
                 char* tmp = g_strdup_printf("\\b%s\\b", pattern);
                 g_free(pattern);
                 pattern = tmp;
@@ -1861,10 +1878,10 @@ vteapp_search_popover_update_regex(VteappSearchPopover* popover)
 }
 
 static void
-vteapp_search_popover_wrap_around_toggled(GtkToggleButton* button,
+vteapp_search_popover_wrap_around_toggled(void* button,
                                           VteappSearchPopover* popover)
 {
-        vte_terminal_search_set_wrap_around(popover->terminal, gtk_toggle_button_get_active(button));
+        vte_terminal_search_set_wrap_around(popover->terminal, check_button_get_active(button));
 }
 
 static void
