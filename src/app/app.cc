@@ -1900,6 +1900,53 @@ vteapp_search_popover_search_backward(VteappSearchPopover* popover)
         vte_terminal_search_find_previous(popover->terminal);
 }
 
+static bool
+vteapp_search_popover_handle_key(VteappSearchPopover* popover,
+                                 unsigned keyval,
+                                 unsigned modifiers)
+{
+        // Plain Enter is already covered by the default widget handling
+        if ((modifiers & gtk_accelerator_get_default_mod_mask()) != GDK_SHIFT_MASK)
+                return false;
+
+        switch (keyval) {
+        case GDK_KEY_ISO_Enter:
+        case GDK_KEY_KP_Enter:
+        case GDK_KEY_Return:
+                // Activate the button rather than searching directly, so that
+                // it gives the same visual feedback as the default widget
+                // does on Enter.
+                gtk_widget_activate(popover->search_next_button);
+                return true;
+        default:
+                return false;
+        }
+}
+
+#if VTE_GTK == 3
+
+static gboolean
+vteapp_search_popover_entry_key_press_event_cb(GtkWidget* entry,
+                                               GdkEventKey* event,
+                                               VteappSearchPopover* popover)
+{
+        return vteapp_search_popover_handle_key(popover, event->keyval, event->state);
+}
+
+#elif VTE_GTK == 4
+
+static gboolean
+vteapp_search_popover_entry_key_pressed_cb(GtkEventControllerKey* controller,
+                                           unsigned keyval,
+                                           unsigned keycode,
+                                           GdkModifierType modifiers,
+                                           VteappSearchPopover* popover)
+{
+        return vteapp_search_popover_handle_key(popover, keyval, modifiers);
+}
+
+#endif /* VTE_GTK */
+
 G_DEFINE_TYPE(VteappSearchPopover, vteapp_search_popover, GTK_TYPE_POPOVER)
 
 static void
@@ -1923,6 +1970,18 @@ vteapp_search_popover_init(VteappSearchPopover* popover)
 
         g_signal_connect_swapped(popover->search_next_button,"clicked", G_CALLBACK(vteapp_search_popover_search_forward), popover);
         g_signal_connect_swapped(popover->search_prev_button,"clicked", G_CALLBACK(vteapp_search_popover_search_backward), popover);
+
+        /* Make Enter in the search entry search backward */
+        gtk_popover_set_default_widget(GTK_POPOVER(popover), popover->search_prev_button);
+
+#if VTE_GTK == 3
+        g_signal_connect(popover->search_entry, "key-press-event", G_CALLBACK(vteapp_search_popover_entry_key_press_event_cb), popover);
+#elif VTE_GTK == 4
+        auto controller = vte::glib::take_ref(gtk_event_controller_key_new());
+        gtk_event_controller_set_propagation_phase(controller.get(), GTK_PHASE_CAPTURE);
+        g_signal_connect(controller.get(), "key-pressed", G_CALLBACK(vteapp_search_popover_entry_key_pressed_cb), popover);
+        gtk_widget_add_controller(popover->search_entry, controller.release());
+#endif /* VTE_GTK */
 
         g_signal_connect_swapped(popover->match_case_checkbutton,"toggled", G_CALLBACK(vteapp_search_popover_update_regex), popover);
         g_signal_connect_swapped(popover->entire_word_checkbutton,"toggled", G_CALLBACK(vteapp_search_popover_update_regex), popover);
