@@ -1870,6 +1870,11 @@ vteapp_search_popover_update_regex(VteappSearchPopover* popover)
                         popover->has_regex = true;
                         gtk_widget_set_tooltip_text(popover->search_entry, error.message());
                 }
+        } else {
+                // Empty search: unset the regex
+                vte_terminal_search_set_regex(popover->terminal, nullptr, 0);
+                popover->has_regex = false;
+                gtk_widget_set_tooltip_text(popover->search_entry, nullptr);
         }
 
         g_free(pattern);
