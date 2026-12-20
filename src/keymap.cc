@@ -302,7 +302,7 @@ static const struct _vte_keymap_entry _vte_keymap_GDK_KP_Subtract[] = {
 
 static const struct _vte_keymap_entry _vte_keymap_GDK_KP_Decimal_Delete[] = {
         {cursor_all, keypad_default, 0, ".", 1},
-        {cursor_all, keypad_app, 0, _VTE_CAP_SS3 "3~", -1},
+        {cursor_all, keypad_app, 0, _VTE_CAP_CSI "3~", -1},
         {cursor_all, keypad_all, 0, X_NULL, 0},
 };
 
