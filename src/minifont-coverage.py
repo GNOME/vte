@@ -100,7 +100,7 @@ def write_output(output_filename):
 
     output = """// This is a generated file; do not edit!
 
-static inline /* C++23 constexpr */ bool
+static inline constexpr bool
 unistr_is_local_graphic(char32_t c) noexcept
 {
 #if 0 // VTE_DEBUG && (VERSION_MINOR % 2) == 1 && !defined(MINIFONT_TEST)
